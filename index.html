@@ -1,0 +1,1234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clean Slate County Report Card</title>
+<meta name="claude:search" content="A searchable report card on how each of California's 58 counties carries out Clean Slate automatic record clearance, using California DOJ OpenJustice data. Search a county to see records cleared, clearance rate, disposition gap, ranks, a 2022–2024 trend chart and the racial makeup of historical arrests. Includes a sortable table of all counties, adjustable alerts for high disposition gaps, and a check of calculated values against the source file. A plain, accessible data dashboard.">
+
+<style>
+  :root {
+    --text: #1f2328;
+    --muted: #59636e;
+    --border: #d1d9e0;
+    --bg-soft: #f6f8fa;
+    --accent: #0b5cad;
+    --error: #b42318;
+    --ok: #1a7f37;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--text);
+    line-height: 1.5;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.3rem; margin: 0 0 12px; }
+  h3 { font-size: 1rem; margin: 20px 0 8px; }
+  .subtitle { color: var(--muted); margin: 0 0 24px; }
+  form { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+  label { display: block; font-weight: 600; margin-bottom: 4px; }
+  .field { flex: 1 1 260px; }
+  input[type="search"] {
+    width: 100%;
+    font: inherit;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  button {
+    font: inherit;
+    padding: 8px 14px;
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: #fff;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  input:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid #8cc4ff; outline-offset: 1px; }
+  .status { color: var(--muted); margin: 8px 0 0; min-height: 1.5em; }
+  .status.error { color: var(--error); }
+  .panel {
+    margin-top: 24px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px;
+  }
+  #report-card { min-height: 120px; }
+  .placeholder, .note { color: var(--muted); margin: 0; }
+  .note { font-size: 0.9rem; margin-top: 8px; }
+  .matches { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .matches button { background: #fff; color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  thead th { text-align: left; font-weight: 600; font-size: 0.85rem; color: var(--muted); border-bottom-width: 2px; }
+  tbody th { text-align: left; font-weight: 500; }
+  td.num, th.num { text-align: right; }
+  code { background: var(--bg-soft); padding: 0 4px; border-radius: 4px; font-size: 0.85em; }
+  .ok { color: var(--ok); font-weight: 600; }
+  .bad { color: var(--error); font-weight: 600; }
+  details summary { cursor: pointer; font-weight: 600; }
+  footer { margin-top: 32px; color: var(--muted); font-size: 0.9rem; }
+  a { color: var(--accent); }
+  /* ---------- Trend chart ---------- */
+  .trend {
+    --surface-1: #ffffff;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --grid: #e7e7e7;
+    --baseline: #c2c2c2;
+    --series-1: #257de0;  /* arrests cleared */
+    --series-2: #f47230;  /* convictions cleared */
+    position: relative;
+    max-width: 520px;
+  }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; margin: 0 0 4px; padding: 0; list-style: none;
+            font-size: 0.85rem; color: var(--text-secondary); }
+  .legend li { display: flex; align-items: center; gap: 6px; }
+  .legend .swatch { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
+  .trend svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .trend .tick { fill: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .trend .cap { fill: var(--text-primary); font-size: 12px; font-weight: 600; }
+  .trend .gridline { stroke: var(--grid); stroke-width: 1; }
+  .trend .base { stroke: var(--baseline); stroke-width: 1; }
+  .trend .col { cursor: default; outline: none; }
+  .trend .col:hover .seg, .trend .col:focus .seg { filter: brightness(1.12); }
+  .trend .col:focus-visible .hit { stroke: #8cc4ff; stroke-width: 3; }
+  .tooltip {
+    position: absolute; pointer-events: none; z-index: 2;
+    background: var(--surface-1); color: var(--text-primary);
+    border: 1px solid rgba(11, 11, 11, 0.10); border-radius: 6px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    padding: 8px 10px; font-size: 0.85rem; white-space: nowrap;
+  }
+  .tooltip .tt-year { color: var(--text-secondary); }
+  .tooltip .tt-row { display: flex; align-items: center; gap: 6px; }
+  .tooltip .tt-key { width: 12px; height: 2px; display: inline-block; }
+  .tooltip strong { font-variant-numeric: tabular-nums; }
+  /* ---------- Rankings table ---------- */
+  .table-scroll { overflow-x: auto; margin-top: 12px; }
+  #rankings-table { font-size: 0.85rem; }
+  #rankings-table th, #rankings-table td { padding: 5px 8px; white-space: nowrap; }
+  #rankings-table thead th { padding: 0; vertical-align: bottom; }
+  .sort-btn {
+    display: flex; align-items: flex-end; gap: 4px; width: 100%;
+    background: none; border: none; border-radius: 0; color: var(--muted);
+    font: inherit; font-weight: 600; padding: 6px 8px; text-align: left; white-space: normal;
+  }
+  th.num .sort-btn { justify-content: flex-end; text-align: right; }
+  .sort-btn:hover { background: var(--bg-soft); color: var(--text); }
+  th[aria-sort] .sort-btn { color: var(--text); }
+  .sort-icon { display: inline-block; width: 0.9em; flex: none; color: var(--accent); }
+  /* Keep the county name in view when the table scrolls sideways. */
+  #rankings-table tr > :first-child {
+    position: sticky; left: 0; z-index: 1;
+    background: #fff; box-shadow: inset -1px 0 0 var(--border);
+  }
+  #rankings-table tbody tr:nth-child(even),
+  #rankings-table tbody tr:nth-child(even) > :first-child { background: #fbfcfd; }
+  #rankings-table tbody tr:hover,
+  #rankings-table tbody tr:hover > :first-child { background: var(--bg-soft); }
+  #rankings-table tbody tr.selected,
+  #rankings-table tbody tr.selected > :first-child { background: #e8f1fb; }
+  .link-btn {
+    background: none; border: none; padding: 0; color: var(--accent);
+    font: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+  }
+  /* ---------- Alerts ---------- */
+  .threshold-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .threshold-row label { margin: 0; }
+  .threshold-input { display: inline-flex; align-items: center; gap: 4px; }
+  .threshold-input input {
+    width: 5.5em; font: inherit; padding: 6px 8px;
+    border: 1px solid var(--border); border-radius: 6px; font-variant-numeric: tabular-nums;
+  }
+  .threshold-input input[aria-invalid="true"] { border-color: var(--error); }
+  .secondary-btn { background: #fff; color: var(--accent); padding: 6px 12px; }
+  .alerts-summary { margin: 12px 0 8px; }
+  .alerts-list {
+    list-style: none; padding: 0; margin: 0;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 6px 16px;
+  }
+  .alerts-list .link-btn { text-align: left; }
+  .alerts-list li > span { white-space: nowrap; }
+  .alerts-list li {
+    display: flex; justify-content: space-between; gap: 8px; align-items: baseline;
+    padding: 6px 10px; border: 1px solid var(--border); border-left: 3px solid #dc3c3d; border-radius: 4px;
+  }
+  .alerts-list .gap-val { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .alerts-list .gap-vs { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+
+  /* ---------- Arrest composition (segmented bar) ---------- */
+  .composition {
+    --race-1: #00b894;  /* aqua    */
+    --race-2: #f2a600;  /* yellow  */
+    --race-3: #ee7fac;  /* magenta */
+    --race-4: #008a17;  /* green   */
+    position: relative; max-width: 620px;
+  }
+  .not-clearance {
+    margin: 0 0 10px; padding: 8px 12px; font-size: 0.9rem;
+    background: #fff8e6; border-left: 3px solid #f2a600; border-radius: 4px;
+  }
+  .segrow { display: grid; grid-template-columns: 7.5em 1fr; align-items: center; gap: 10px; margin: 6px 0; }
+  .segrow .seg-name { font-size: 0.85rem; color: var(--muted); }
+  .segbar { display: flex; gap: 2px; height: 28px; }
+  .segpart {
+    flex-basis: 0; min-width: 0; border-radius: 4px; position: relative;
+    display: flex; align-items: center; padding-left: 6px; overflow: visible; outline: none;
+    color: #fff; font-size: 0.8rem; font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .segpart.dark-text { color: #0b0b0b; }
+  .segpart:hover, .segpart:focus { filter: brightness(1.1); }
+  .segpart:focus-visible { box-shadow: 0 0 0 3px #8cc4ff; }
+  .segpart .seg-label[hidden] { display: none; }
+  .summary { font-size: 1.05rem; margin: 0 0 6px; max-width: 70ch; }
+  .source-line { color: var(--muted); font-size: 0.85rem; margin: 0 0 8px; }
+  .caveat {
+    margin: 8px 0 0; padding: 8px 12px; font-size: 0.9rem;
+    background: var(--bg-soft); border-left: 3px solid var(--baseline, #c2c2c2); border-radius: 4px;
+  }
+  .visually-hidden {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Clean Slate County Report Card</h1>
+  <p class="subtitle">How California counties are carrying out automatic record clearance (PC 851.93 and PC 1203.425).</p>
+
+  <form id="search-form" role="search">
+    <div class="field">
+      <label for="county-search">Search for a county</label>
+      <input type="search" id="county-search" placeholder="e.g. Alameda, san, Los" autocomplete="off" disabled>
+    </div>
+    <button type="submit" disabled>Search</button>
+  </form>
+  <p id="status" class="status" role="status">Loading county data…</p>
+
+  <section id="report-card" class="panel" aria-live="polite" aria-label="County report card">
+    <p class="placeholder">Search for a county to see its report card.</p>
+  </section>
+
+  <section id="alerts" class="panel" aria-labelledby="alerts-title" hidden>
+    <h2 id="alerts-title">Alerts: high disposition gaps</h2>
+    <div class="threshold-row">
+      <label for="gap-threshold">Flag counties whose 2024 disposition gap is above</label>
+      <span class="threshold-input">
+        <input type="number" id="gap-threshold" min="0" max="100" step="0.1" value="40" inputmode="decimal"
+               aria-describedby="alerts-summary">
+        <span aria-hidden="true">%</span>
+      </span>
+      <button type="button" id="threshold-reset" class="secondary-btn">Reset to 40%</button>
+    </div>
+    <p id="alerts-summary" class="alerts-summary" role="status"></p>
+    <ul id="alerts-list" class="alerts-list"></ul>
+    <p class="note">
+      The disposition gap is taken from the DOJ file as given (2024 values); the CSVs don’t include the
+      counts behind it, so it can’t be recalculated here. A county is flagged only when its gap is strictly
+      above the threshold. The state average gap is <span id="alerts-avg"></span>.
+    </p>
+  </section>
+
+  <section id="rankings" class="panel" aria-labelledby="rankings-title" hidden>
+    <h2 id="rankings-title">All 58 counties</h2>
+    <p class="note" id="rankings-help">
+      Click a column header to sort by it; click again to reverse. Click a county name to open its report card.
+      Values are calculated in the browser from the raw counts (disposition gap: 2024, from the file).
+    </p>
+    <div class="table-scroll">
+      <table id="rankings-table" aria-describedby="rankings-help">
+        <caption class="visually-hidden" id="rankings-caption"></caption>
+        <thead><tr id="rankings-head"></tr></thead>
+        <tbody id="rankings-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="data-check" class="panel" aria-labelledby="data-check-title" hidden>
+    <h2 id="data-check-title">Data check: calculated vs. file</h2>
+    <p id="check-summary"></p>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Calculated in the browser</th>
+          <th scope="col">Compared with</th>
+          <th scope="col" class="num">Counties matching</th>
+          <th scope="col" class="num">Largest difference</th>
+        </tr>
+      </thead>
+      <tbody id="check-rows"></tbody>
+    </table>
+    <div id="mismatch-list"></div>
+    <p class="note">
+      Decimal values count as matching when they agree to the number of decimal places the file uses
+      (e.g. 33.4295… matches a file value of 33.43). Ranks must match exactly; tied values share a rank
+      and the next rank is skipped (1, 2, 2, 4), which is how the file ranks them.
+      The disposition gap itself cannot be recalculated: neither CSV has the counts it is built from,
+      so its comparison and rank are calculated from the file's gap value.
+    </p>
+  </section>
+
+  <footer>
+    <p>
+      <strong>Source:</strong> California Department of Justice, OpenJustice,
+      <a href="https://openjustice.doj.ca.gov/data">openjustice.doj.ca.gov/data</a>.
+      County totals (<code>dashboard_counties.csv</code>) and yearly figures for 2022–2024 (<code>arr_combined.csv</code>).
+    </p>
+    <p>
+      Clean Slate laws: Penal Code § 851.93 (arrest records) and § 1203.425 (conviction records).
+      Rates, averages and ranks are calculated on this page from the DOJ counts; the disposition gap is reported as given.
+    </p>
+  </footer>
+</main>
+
+<!-- Bundled copy of the CSVs, used only if they can't be fetched (page opened directly from disk). -->
+<script src="data/data.js"></script>
+<script>
+  "use strict";
+
+  const COUNTY_URL = "data/dashboard_counties.csv";
+  const YEARLY_URL = "data/arr_combined.csv";
+  const YEARS = ["2022", "2023", "2024"];
+  // Race columns in dashboard_counties.csv. These describe historical ARRESTS, not clearances.
+  const RACES = [
+    { key: "arrests_black", label: "Black", color: "var(--race-1)", darkText: false },
+    { key: "arrests_hispanic", label: "Hispanic", color: "var(--race-2)", darkText: true },
+    { key: "arrests_white", label: "White", color: "var(--race-3)", darkText: false },
+    { key: "arrests_other", label: "Other", color: "var(--race-4)", darkText: false },
+  ];
+  const DEFAULT_GAP_THRESHOLD = 40;
+  const YEARLY_NUMERIC = ["arrests_cleared", "convictions_cleared", "convictions_prohibited", "disposition_gap"];
+
+  const NUMERIC_COLUMNS = [
+    "total_records_cleared", "arrests_cleared", "convictions_cleared", "total_arrests",
+    "clearance_rate", "clearance_vs_avg", "rank_clearance",
+    "disposition_gap", "disposition_vs_avg", "rank_disposition",
+    "felony_total", "misdemeanor_total", "violent", "property", "drug",
+    "arrests_black", "arrests_hispanic", "arrests_white", "arrests_other",
+  ];
+
+  // Raw counts shown at the bottom of the report card.
+  const RAW_FIELDS = [
+    ["arrests_cleared", "Arrest records cleared"],
+    ["convictions_cleared", "Conviction records cleared"],
+    ["total_records_cleared", "Total records cleared"],
+    ["total_arrests", "Total historical arrests"],
+    ["disposition_gap", "Disposition gap, 2024 (%)"],
+    ["felony_total", "Felony arrests"],
+    ["misdemeanor_total", "Misdemeanor arrests"],
+    ["violent", "Violent offense arrests"],
+    ["property", "Property offense arrests"],
+    ["drug", "Drug offense arrests"],
+    ["arrests_black", "Arrests: Black"],
+    ["arrests_hispanic", "Arrests: Hispanic"],
+    ["arrests_white", "Arrests: White"],
+    ["arrests_other", "Arrests: Other"],
+  ];
+
+  // Each calculated value, the file column it is checked against, and how to compare/format it.
+  // kind: "count" and "rank" must match exactly; "decimal" must match to the file's precision.
+  const CHECKS = [
+    { key: "arrestsSum", column: "arrests_cleared", kind: "count",
+      label: "Arrest records cleared", how: "sum of 2022–2024 in arr_combined.csv" },
+    { key: "convSum", column: "convictions_cleared", kind: "count",
+      label: "Conviction records cleared", how: "sum of 2022–2024 in arr_combined.csv" },
+    { key: "raceSum", column: "total_arrests", kind: "count",
+      label: "Historical arrests", how: "arrests_black + arrests_hispanic + arrests_white + arrests_other" },
+    { key: "total", column: "total_records_cleared", kind: "count",
+      label: "Total records cleared", how: "arrests_cleared + convictions_cleared" },
+    { key: "rate", column: "clearance_rate", kind: "decimal", unit: "%",
+      label: "Clearance rate", how: "total cleared ÷ total_arrests × 100" },
+    { key: "rateVsAvg", column: "clearance_vs_avg", kind: "decimal", unit: " pts", signed: true,
+      label: "Clearance rate vs. state average", how: "rate − average of the 58 county rates",
+      // The file appears to subtract the average from the rate after rounding the rate to 2 decimals.
+      // If redoing it that way reproduces the file value, the mismatch is a rounding artifact.
+      explain: c => {
+        const fromRoundedRate = c.n.clearance_rate - state.avgRate;
+        return Math.abs(fromRoundedRate - c.n.clearance_vs_avg) <= 0.005 + 1e-9
+          ? `Rounding: file used the rate rounded to 2 decimals (${c.raw.clearance_rate}%) before subtracting the average`
+          : null;
+      } },
+    { key: "rankRate", column: "rank_clearance", kind: "rank",
+      label: "Clearance rank (1 = highest rate)", how: "rank by calculated rate, highest first" },
+    { key: "gap2024", column: "disposition_gap", kind: "decimal", unit: "%",
+      label: "Disposition gap (2024)", how: "2024 value in arr_combined.csv" },
+    { key: "gapVsAvg", column: "disposition_vs_avg", kind: "decimal", unit: " pts", signed: true,
+      label: "Disposition gap vs. state average", how: "gap − average of the 58 county gaps" },
+    { key: "rankGap", column: "rank_disposition", kind: "rank",
+      label: "Disposition rank (1 = lowest gap)", how: "rank by gap, lowest first" },
+  ];
+
+  const form = document.getElementById("search-form");
+  const input = document.getElementById("county-search");
+  const submitBtn = form.querySelector("button");
+  const statusEl = document.getElementById("status");
+  const card = document.getElementById("report-card");
+
+  let counties = [];   // rows from the CSV: { county, raw: {col: string}, n: {col: number}, calc: {...} }
+  let state = {};      // state-level figures
+  let checkResults = [];
+
+  // ---------- Parsing ----------
+
+  // Minimal CSV parser: handles quoted fields, commas and CRLF line endings.
+  function parseCSV(text) {
+    const rows = [];
+    let row = [], field = "", inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQuotes) {
+        if (ch === '"' && text[i + 1] === '"') { field += '"'; i++; }
+        else if (ch === '"') inQuotes = false;
+        else field += ch;
+      } else if (ch === '"') inQuotes = true;
+      else if (ch === ",") { row.push(field); field = ""; }
+      else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && text[i + 1] === "\n") i++;
+        row.push(field); rows.push(row); row = []; field = "";
+      } else field += ch;
+    }
+    if (field !== "" || row.length) { row.push(field); rows.push(row); }
+    const nonEmpty = rows.filter(r => r.some(v => v.trim() !== ""));
+    const header = nonEmpty.shift().map(h => h.trim().replace(/^﻿/, ""));
+    return nonEmpty.map(r => Object.fromEntries(header.map((h, i) => [h, (r[i] ?? "").trim()])));
+  }
+
+  function toCounty(row) {
+    const n = {};
+    for (const col of NUMERIC_COLUMNS) {
+      if (!(col in row)) throw new Error(`Missing column "${col}"`);
+      const v = Number(row[col]);
+      if (row[col] === "" || !Number.isFinite(v)) throw new Error(`${row.county}: "${col}" is not a number ("${row[col]}")`);
+      n[col] = v;
+    }
+    return { county: row.county, raw: row, n, calc: {}, years: {} };
+  }
+
+  // Attach arr_combined.csv rows to each county as c.years["2022"] = { arrests_cleared, ... }.
+  // Every county must have exactly one row per year, and every yearly row must name a known county.
+  function attachYears(rows) {
+    const byName = new Map(counties.map(c => [c.county, c]));
+    for (const row of rows) {
+      const c = byName.get(row.county);
+      if (!c) throw new Error(`${YEARLY_URL}: unknown county "${row.county}"`);
+      if (!YEARS.includes(row.year)) throw new Error(`${YEARLY_URL}: unexpected year "${row.year}" for ${row.county}`);
+      if (c.years[row.year]) throw new Error(`${YEARLY_URL}: duplicate ${row.year} row for ${row.county}`);
+      const y = {};
+      for (const col of YEARLY_NUMERIC) {
+        const v = Number(row[col]);
+        if (row[col] === undefined || row[col] === "" || !Number.isFinite(v)) {
+          throw new Error(`${YEARLY_URL}: ${row.county} ${row.year} "${col}" is not a number`);
+        }
+        y[col] = v;
+      }
+      y.total = y.arrests_cleared + y.convictions_cleared;
+      c.years[row.year] = y;
+    }
+    const missing = counties.filter(c => YEARS.some(y => !c.years[y])).map(c => c.county);
+    if (missing.length) throw new Error(`${YEARLY_URL}: missing years for ${missing.join(", ")}`);
+  }
+
+  // ---------- Calculations ----------
+
+  const mean = xs => xs.reduce((s, x) => s + x, 0) / xs.length;
+
+  // Competition ranking: ties share a rank and the next rank is skipped (1, 2, 2, 4).
+  function competitionRank(value, all, higherIsBetter) {
+    return 1 + all.filter(v => (higherIsBetter ? v > value : v < value)).length;
+  }
+
+  function calculate() {
+    for (const c of counties) {
+      c.calc.arrestsSum = YEARS.reduce((s, y) => s + c.years[y].arrests_cleared, 0);
+      c.calc.convSum = YEARS.reduce((s, y) => s + c.years[y].convictions_cleared, 0);
+      c.calc.gap2024 = c.years["2024"].disposition_gap;
+      c.calc.raceSum = RACES.reduce((s, r) => s + c.n[r.key], 0);
+      c.calc.total = c.n.arrests_cleared + c.n.convictions_cleared;
+      c.calc.rate = c.calc.total / c.n.total_arrests * 100;
+    }
+    const rates = counties.map(c => c.calc.rate);
+    const gaps = counties.map(c => c.n.disposition_gap);
+    const sumCleared = counties.reduce((s, c) => s + c.calc.total, 0);
+    const sumArrests = counties.reduce((s, c) => s + c.n.total_arrests, 0);
+
+    state = {
+      avgRate: mean(rates),                       // unweighted: every county counts equally
+      weightedRate: sumCleared / sumArrests * 100, // statewide total ÷ statewide arrests
+      avgGap: mean(gaps),
+      // Statewide arrests by race, for comparison with each county's composition.
+      raceTotals: Object.fromEntries(RACES.map(r => [r.key, counties.reduce((s, c) => s + c.n[r.key], 0)])),
+      // Statewide records cleared per year (arrests + convictions), for the 2023 note.
+      yearTotals: Object.fromEntries(YEARS.map(y => [y, counties.reduce((s, c) => s + c.years[y].total, 0)])),
+    };
+
+    for (const c of counties) {
+      c.calc.rateVsAvg = c.calc.rate - state.avgRate;
+      c.calc.rankRate = competitionRank(c.calc.rate, rates, true);
+      c.calc.gapVsAvg = c.n.disposition_gap - state.avgGap;
+      c.calc.rankGap = competitionRank(c.n.disposition_gap, gaps, false);
+    }
+  }
+
+  // ---------- Checking ----------
+
+  function decimalsIn(str) {
+    const dot = str.indexOf(".");
+    return dot === -1 ? 0 : str.length - dot - 1;
+  }
+
+  // Compare one calculated value with the file's string value.
+  function compare(check, calcValue, fileStr) {
+    const fileValue = Number(fileStr);
+    const diff = calcValue - fileValue;
+    if (check.kind === "decimal") {
+      const tolerance = 0.5 * 10 ** -decimalsIn(fileStr) + 1e-9;
+      return { match: Math.abs(diff) <= tolerance, diff };
+    }
+    return { match: diff === 0, diff };
+  }
+
+  function runChecks() {
+    checkResults = CHECKS.map(check => {
+      const mismatches = [];
+      let maxDiff = 0;
+      for (const c of counties) {
+        const { match, diff } = compare(check, c.calc[check.key], c.raw[check.column]);
+        maxDiff = Math.max(maxDiff, Math.abs(diff));
+        if (!match) mismatches.push({
+          county: c.county, calc: c.calc[check.key], file: c.raw[check.column], diff,
+          cause: (check.explain && check.explain(c)) || "Unexplained",
+        });
+      }
+      return { check, mismatches, maxDiff };
+    });
+    return checkResults.reduce((s, r) => s + r.mismatches.length, 0);
+  }
+
+  // ---------- Formatting ----------
+
+  // ---------- Plain-language summary and source ----------
+
+  const SOURCE_URL = "https://openjustice.doj.ca.gov/data";
+
+  function sourceLine() {
+    return [
+      "Source: California Department of Justice, OpenJustice (",
+      el("a", { href: SOURCE_URL, textContent: "openjustice.doj.ca.gov/data" }),
+      "), Clean Slate data for 2022–2024. Figures are calculated on this page from the DOJ counts.",
+    ];
+  }
+
+  function ordinal(n) {
+    const s = ["th", "st", "nd", "rd"], v = n % 100;
+    return n + (s[(v - 20) % 10] || s[v] || s[0]);
+  }
+
+  // "above" / "below" / "close to", using a ±0.5-point band so tiny differences don't read as meaningful.
+  function comparedTo(diff) {
+    if (Math.abs(diff) < 0.5) return "close to";
+    return diff > 0 ? "above" : "below";
+  }
+
+  function summarize(c) {
+    const name = `${titleCase(c.county)} County`;
+    const n = counties.length;
+    const rate = c.calc.rate, gap = c.n.disposition_gap;
+    const rateCmp = comparedTo(c.calc.rateVsAvg), gapCmp = comparedTo(c.calc.gapVsAvg);
+    const pts = d => `${Math.abs(d).toFixed(1)} points`;
+
+    const s1 = `From 2022 to 2024, ${name} cleared ${int(c.calc.total)} records `
+      + `(${int(c.n.arrests_cleared)} arrest records and ${int(c.n.convictions_cleared)} conviction records). `;
+    const s2 = `That is ${rate.toFixed(1)} records cleared for every 100 historical arrests, `
+      + (rateCmp === "close to"
+        ? `close to the state average of ${state.avgRate.toFixed(1)}`
+        : `${pts(c.calc.rateVsAvg)} ${rateCmp} the state average of ${state.avgRate.toFixed(1)}`)
+      + `, ranking ${ordinal(c.calc.rankRate)} of ${n} counties (1st = highest rate). `;
+    const s3 = `Its 2024 disposition gap is ${gap.toFixed(1)}%, `
+      + (gapCmp === "close to"
+        ? `close to the state average of ${state.avgGap.toFixed(1)}%`
+        : `${pts(c.calc.gapVsAvg)} ${gapCmp} the state average of ${state.avgGap.toFixed(1)}%`)
+      + ` (${ordinal(c.calc.rankGap)} of ${n}, where 1st = smallest gap).`;
+    return s1 + s2 + s3;
+  }
+
+  function titleCase(name) {
+    return name.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+  }
+
+  function fmt(check, value) {
+    if (check.kind === "count") return value.toLocaleString("en-US");
+    if (check.kind === "rank") return `${value} of ${counties.length}`;
+    const sign = check.signed && value > 0 ? "+" : "";
+    return `${sign}${value.toFixed(2)}${check.unit}`;
+  }
+
+  function fmtFile(check, str) {
+    if (check.kind === "count") return Number(str).toLocaleString("en-US");
+    if (check.kind === "rank") return `${str} of ${counties.length}`;
+    const sign = check.signed && Number(str) > 0 ? "+" : "";
+    return `${sign}${str}${check.unit}`;
+  }
+
+  function fmtDiff(check, d) {
+    if (d === 0) return "0";
+    if (check.kind === "decimal") return d < 0.0001 ? d.toExponential(1) : d.toFixed(4);
+    return String(d);
+  }
+
+  function el(tag, props = {}, children = []) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      // Hyphenated names (aria-*, data-*) are attributes, not properties.
+      if (k.includes("-")) node.setAttribute(k, v);
+      else node[k] = v;
+    }
+    for (const c of [].concat(children)) node.append(c);
+    return node;
+  }
+
+  function matchMark(match) {
+    return match
+      ? el("span", { className: "ok", textContent: "✓ match" })
+      : el("span", { className: "bad", textContent: "✗ mismatch" });
+  }
+
+  // ---------- Rendering ----------
+
+  function renderDataCheck(totalMismatches) {
+    document.getElementById("data-check").hidden = false;
+    const unexplained = checkResults.flatMap(r => r.mismatches).filter(m => m.cause === "Unexplained").length;
+
+    document.getElementById("check-summary").replaceChildren(
+      totalMismatches === 0
+        ? el("span", { className: "ok", textContent: `All calculated values match the file for all ${counties.length} counties.` })
+        : el("span", {
+            className: unexplained ? "bad" : "",
+            textContent: `${totalMismatches} mismatch${totalMismatches === 1 ? "" : "es"} found — `
+              + (unexplained
+                ? `${unexplained} unexplained. Listed below.`
+                : "all explained by rounding in the file (under 0.01). Listed below."),
+          }),
+      el("br"),
+      `State average clearance rate: ${state.avgRate.toFixed(2)}% (simple average of ${counties.length} counties; `
+        + `${state.weightedRate.toFixed(2)}% if weighted by arrests). `
+        + `State average disposition gap: ${state.avgGap.toFixed(2)}%.`
+    );
+
+    document.getElementById("check-rows").replaceChildren(...checkResults.map(({ check, mismatches, maxDiff }) =>
+      el("tr", {}, [
+        el("th", { scope: "row" }, [check.label, el("br"), el("span", { className: "note", textContent: check.how })]),
+        el("td", {}, el("code", { textContent: check.column })),
+        el("td", { className: "num" }, [
+          el("span", {
+            className: mismatches.length ? "bad" : "ok",
+            textContent: `${counties.length - mismatches.length} / ${counties.length}`,
+          }),
+        ]),
+        el("td", { className: "num", textContent: fmtDiff(check, maxDiff) }),
+      ])
+    ));
+
+    const list = document.getElementById("mismatch-list");
+    const all = checkResults.flatMap(r => r.mismatches.map(m => ({ ...m, check: r.check })));
+    if (!all.length) { list.replaceChildren(); return; }
+    list.replaceChildren(
+      el("h3", { textContent: "Mismatches" }),
+      el("table", {}, [
+        el("thead", {}, el("tr", {}, ["County", "Value", "Calculated", "File", "Difference", "Cause"].map((t, i) =>
+          el("th", { scope: "col", className: i >= 2 && i <= 4 ? "num" : "", textContent: t })))),
+        el("tbody", {}, all.map(m => el("tr", {}, [
+          el("th", { scope: "row", textContent: titleCase(m.county) }),
+          el("td", {}, el("code", { textContent: m.check.column })),
+          el("td", { className: "num", textContent: fmt(m.check, m.calc) }),
+          el("td", { className: "num", textContent: fmtFile(m.check, m.file) }),
+          el("td", { className: "num", textContent: fmtDiff(m.check, m.diff) }),
+          el("td", { className: m.cause === "Unexplained" ? "bad" : "note", textContent: m.cause }),
+        ]))),
+      ])
+    );
+  }
+
+  function showCounty(c) {
+    selectedCounty = c.county;
+    markSelectedRow();
+    const calcRows = CHECKS.map(check => {
+      const { match } = compare(check, c.calc[check.key], c.raw[check.column]);
+      return el("tr", {}, [
+        el("th", { scope: "row", textContent: check.label }),
+        el("td", { className: "num", textContent: fmt(check, c.calc[check.key]) }),
+        el("td", { className: "num", textContent: fmtFile(check, c.raw[check.column]) }),
+        el("td", {}, matchMark(match)),
+      ]);
+    });
+
+    const rawRows = RAW_FIELDS.map(([key, label]) =>
+      el("tr", {}, [
+        el("th", { scope: "row" }, [label + " ", el("code", { textContent: key })]),
+        el("td", { className: "num", textContent: c.n[key].toLocaleString("en-US") }),
+      ])
+    );
+
+    card.replaceChildren(
+      el("h2", { textContent: `${titleCase(c.county)} County` }),
+      el("p", { className: "summary", textContent: summarize(c) }),
+      el("p", { className: "source-line" }, sourceLine()),
+      el("h3", { textContent: "Calculated metrics" }),
+      el("table", {}, [
+        el("thead", {}, el("tr", {}, [
+          el("th", { scope: "col", textContent: "Metric" }),
+          el("th", { scope: "col", className: "num", textContent: "Calculated" }),
+          el("th", { scope: "col", className: "num", textContent: "File" }),
+          el("th", { scope: "col", textContent: "Check" }),
+        ])),
+        el("tbody", {}, calcRows),
+      ]),
+      renderTrend(c),
+      renderComposition(c),
+      el("details", {}, [
+        el("summary", { textContent: "Raw numbers from dashboard_counties.csv" }),
+        el("table", {}, el("tbody", {}, rawRows)),
+      ])
+    );
+    requestAnimationFrame(fitSegmentLabels);
+  }
+
+  // ---------- Trend chart: records cleared by year ----------
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  function svg(tag, attrs = {}, children = []) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    for (const c of [].concat(children)) node.append(c);
+    return node;
+  }
+
+  // Axis/cap numbers: in full under 10,000, compact above (12.3K, 1.2M).
+  function compact(n) {
+    if (Math.abs(n) < 10000) return n.toLocaleString("en-US");
+    if (Math.abs(n) < 1e6) return `${+(n / 1e3).toFixed(n < 1e5 ? 1 : 0)}K`;
+    return `${+(n / 1e6).toFixed(n < 1e7 ? 2 : 1)}M`;
+  }
+
+  // A clean axis maximum and tick step (1, 2, 2.5, 5 × 10^k) with about 4 intervals.
+  function niceScale(max) {
+    if (max <= 0) return { top: 1, step: 1 };
+    const rough = max / 4;
+    const pow = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 2.5, 5, 10].map(m => m * pow).find(s => s >= rough);
+    return { top: Math.ceil(max / step) * step, step };
+  }
+
+  // Column path with 4px rounded top corners and a square bottom.
+  function roundedTopRect(x, y, w, h, r) {
+    r = Math.min(r, h, w / 2);
+    return `M${x},${y + h} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + h} Z`;
+  }
+
+  function renderTrend(c) {
+    const SERIES = [
+      { key: "arrests_cleared", label: "Arrest records cleared", color: "var(--series-1)" },
+      { key: "convictions_cleared", label: "Conviction records cleared", color: "var(--series-2)" },
+    ];
+    const name = `${titleCase(c.county)} County`;
+    const data = YEARS.map(y => ({ year: y, ...c.years[y] }));
+
+    const W = 520, H = 260, m = { top: 24, right: 12, bottom: 32, left: 52 };
+    const plotW = W - m.left - m.right, plotH = H - m.top - m.bottom;
+    const { top, step } = niceScale(Math.max(...data.map(d => d.total)));
+    const yPos = v => m.top + plotH - (v / top) * plotH;
+    const band = plotW / data.length, barW = 24, GAP = 2;
+
+    const root = svg("svg", {
+      viewBox: `0 0 ${W} ${H}`, role: "img",
+      "aria-label": `Stacked column chart of records cleared in ${name} by year. `
+        + data.map(d => `${d.year}: ${d.total.toLocaleString("en-US")} total`).join("; ") + ".",
+    });
+
+    // Gridlines and y-axis ticks.
+    for (let v = 0; v <= top + 1e-9; v += step) {
+      const y = yPos(v);
+      root.append(
+        svg("line", { class: v === 0 ? "base" : "gridline", x1: m.left, x2: W - m.right, y1: y, y2: y }),
+        svg("text", { class: "tick", x: m.left - 8, y: y + 4, "text-anchor": "end" }, compact(v))
+      );
+    }
+
+    const wrap = el("div", { className: "trend" });
+    const tooltip = el("div", { className: "tooltip", hidden: true });
+
+    data.forEach((d, i) => {
+      const cx = m.left + band * i + band / 2, x = cx - barW / 2;
+      const col = svg("g", {
+        class: "col", tabindex: "0",
+        "aria-label": `${d.year}${d.year === "2023" ? " (see note on 2023)" : ""}: `
+          + `${d.total.toLocaleString("en-US")} records cleared — `
+          + `${d.arrests_cleared.toLocaleString("en-US")} arrests, ${d.convictions_cleared.toLocaleString("en-US")} convictions`,
+      });
+      // Transparent hit target: the whole band, bigger than the mark.
+      col.append(svg("rect", { class: "hit", x: cx - band / 2 + 4, y: m.top, width: band - 8, height: plotH, fill: "transparent", rx: 4 }));
+
+      // Stack from the baseline up, with a 2px surface gap between segments; only the top segment is rounded.
+      const visible = SERIES.filter(s => d[s.key] > 0);
+      let base = 0;
+      visible.forEach((s, si) => {
+        const y0 = yPos(base), y1 = yPos(base + d[s.key]);
+        const bottom = si === 0 ? y0 : y0 - GAP / 2;
+        const topY = si === visible.length - 1 ? y1 : y1 + GAP / 2;
+        const h = Math.max(0, bottom - topY);
+        if (h > 0) {
+          col.append(si === visible.length - 1
+            ? svg("path", { class: "seg", d: roundedTopRect(x, topY, barW, h, 4), fill: s.color })
+            : svg("rect", { class: "seg", x, y: topY, width: barW, height: h, fill: s.color }));
+        }
+        base += d[s.key];
+      });
+
+      // Total on the cap, and the year below the baseline.
+      col.append(
+        svg("text", { class: "cap", x: cx, y: yPos(d.total) - 6, "text-anchor": "middle" }, compact(d.total)),
+        svg("text", { class: "tick", x: cx, y: m.top + plotH + 20, "text-anchor": "middle" }, d.year === "2023" ? "2023*" : d.year)
+      );
+
+      const show = () => {
+        tooltip.replaceChildren(
+          el("div", { className: "tt-year", textContent: d.year === "2023" ? "2023 (see note)" : d.year }),
+          el("div", {}, [el("strong", { textContent: d.total.toLocaleString("en-US") }), " records cleared"]),
+          ...SERIES.slice().reverse().map(s => el("div", { className: "tt-row" }, [
+            el("span", { className: "tt-key", style: `background:${s.color}` }),
+            el("strong", { textContent: d[s.key].toLocaleString("en-US") }),
+            el("span", { className: "tt-year", textContent: s.label.replace(" records cleared", "") }),
+          ]))
+        );
+        tooltip.hidden = false;
+        // Position beside the column, in CSS pixels of the rendered chart.
+        const scale = root.getBoundingClientRect().width / W;
+        const left = (cx + barW / 2 + 10) * scale;
+        const flip = left + tooltip.offsetWidth > wrap.clientWidth;
+        tooltip.style.left = `${flip ? (cx - barW / 2 - 10) * scale - tooltip.offsetWidth : left}px`;
+        tooltip.style.top = `${Math.max(0, yPos(d.total) * scale + root.getBoundingClientRect().top - wrap.getBoundingClientRect().top - 10)}px`;
+      };
+      const hide = () => { tooltip.hidden = true; };
+      col.addEventListener("pointerenter", show);
+      col.addEventListener("pointerleave", hide);
+      col.addEventListener("focus", show);
+      col.addEventListener("blur", hide);
+      root.append(col);
+    });
+
+    wrap.append(
+      el("ul", { className: "legend", "aria-label": "Legend" }, SERIES.map(s => el("li", {}, [
+        el("span", { className: "swatch", style: `background:${s.color}` }), s.label,
+      ]))),
+      root,
+      tooltip
+    );
+
+    const st = state.yearTotals;
+    const fmtM = n => `${(n / 1e6).toFixed(2)}M`;
+    const caveat = el("p", { className: "caveat" }, [
+      el("strong", { textContent: "* Note on 2023: " }),
+      `2023 totals look unusually low statewide (${fmtM(st["2023"])} records cleared, vs. ${fmtM(st["2022"])} in 2022 `
+        + `and ${fmtM(st["2024"])} in 2024). This may reflect how the data was reported rather than a real drop `
+        + `in record clearance, so read 2023 with caution.`,
+    ]);
+
+    const table = el("details", {}, [
+      el("summary", { textContent: "Show chart as a table" }),
+      el("table", {}, [
+        el("thead", {}, el("tr", {}, ["Year", "Arrest records", "Conviction records", "Total"].map((t, i) =>
+          el("th", { scope: "col", className: i ? "num" : "", textContent: t })))),
+        el("tbody", {}, data.map(d => el("tr", {}, [
+          el("th", { scope: "row", textContent: d.year === "2023" ? "2023*" : d.year }),
+          ...[d.arrests_cleared, d.convictions_cleared, d.total].map(v =>
+            el("td", { className: "num", textContent: v.toLocaleString("en-US") })),
+        ]))),
+      ]),
+    ]);
+
+    return el("section", { "aria-label": "Records cleared by year" }, [
+      el("h3", { textContent: "Records cleared by year, 2022–2024" }),
+      wrap, caveat, table,
+    ]);
+  }
+
+  // ---------- Rankings table: all counties, sortable ----------
+
+  const int = v => v.toLocaleString("en-US");
+  const signedPts = v => `${v > 0 ? "+" : ""}${v.toFixed(2)}`;
+  // firstDir: the direction of the first click. Values sort largest first, ranks 1 first, names A→Z.
+  const RANK_COLUMNS = [
+    { id: "county", label: "County", text: true, firstDir: "asc", get: c => titleCase(c.county) },
+    { id: "total", label: "Records cleared", firstDir: "desc", get: c => c.calc.total, fmt: int },
+    { id: "arrests", label: "Arrest records cleared", firstDir: "desc", get: c => c.calc.arrestsSum, fmt: int },
+    { id: "convictions", label: "Conviction records cleared", firstDir: "desc", get: c => c.calc.convSum, fmt: int },
+    { id: "historical", label: "Historical arrests", firstDir: "desc", get: c => c.n.total_arrests, fmt: int },
+    { id: "rate", label: "Clearance rate (%)", firstDir: "desc", get: c => c.calc.rate, fmt: v => v.toFixed(2) },
+    { id: "rateVsAvg", label: "Clearance vs. avg (pts)", firstDir: "desc", get: c => c.calc.rateVsAvg, fmt: signedPts },
+    { id: "rankRate", label: "Clearance rank", firstDir: "asc", get: c => c.calc.rankRate, fmt: String },
+    { id: "gap", label: "Disposition gap, 2024 (%)", firstDir: "desc", get: c => c.n.disposition_gap, fmt: v => v.toFixed(1) },
+    { id: "gapVsAvg", label: "Gap vs. avg (pts)", firstDir: "desc", get: c => c.calc.gapVsAvg, fmt: signedPts },
+    { id: "rankGap", label: "Disposition rank", firstDir: "asc", get: c => c.calc.rankGap, fmt: String },
+  ];
+  let rankSort = { id: "rankRate", dir: "asc" };
+  let selectedCounty = null;
+
+  function sortedCounties() {
+    const col = RANK_COLUMNS.find(c => c.id === rankSort.id);
+    const sign = rankSort.dir === "asc" ? 1 : -1;
+    return counties.slice().sort((a, b) => {
+      const va = col.get(a), vb = col.get(b);
+      const primary = col.text ? va.localeCompare(vb) : va - vb;
+      // Ties (e.g. shared ranks) fall back to county name, A→Z, whichever way the column sorts.
+      return primary * sign || a.county.localeCompare(b.county);
+    });
+  }
+
+  function renderRankings() {
+    document.getElementById("rankings").hidden = false;
+    const active = RANK_COLUMNS.find(c => c.id === rankSort.id);
+
+    document.getElementById("rankings-head").replaceChildren(...RANK_COLUMNS.map(col => {
+      const isActive = col.id === rankSort.id;
+      const th = el("th", { scope: "col", className: col.text ? "" : "num" });
+      if (isActive) th.setAttribute("aria-sort", rankSort.dir === "asc" ? "ascending" : "descending");
+      th.append(el("button", {
+        type: "button", className: "sort-btn",
+        onclick: () => {
+          rankSort = isActive
+            ? { id: col.id, dir: rankSort.dir === "asc" ? "desc" : "asc" }
+            : { id: col.id, dir: col.firstDir };
+          renderRankings();
+          // Keep keyboard focus on the header that was activated.
+          document.querySelector(`#rankings-head th:nth-child(${RANK_COLUMNS.indexOf(col) + 1}) button`).focus();
+        },
+      }, [
+        el("span", { textContent: col.label }),
+        el("span", { className: "sort-icon", "aria-hidden": "true",
+          textContent: isActive ? (rankSort.dir === "asc" ? "▲" : "▼") : "" }),
+      ]));
+      return th;
+    }));
+
+    document.getElementById("rankings-caption").textContent =
+      `All ${counties.length} counties, sorted by ${active.label}, ${rankSort.dir === "asc" ? "ascending" : "descending"}.`;
+
+    document.getElementById("rankings-body").replaceChildren(...sortedCounties().map(c => {
+      const tr = el("tr", { className: c.county === selectedCounty ? "selected" : "" });
+      tr.dataset.county = c.county;
+      RANK_COLUMNS.forEach(col => {
+        if (col.id === "county") {
+          tr.append(el("th", { scope: "row" }, el("button", {
+            type: "button", className: "link-btn", textContent: col.get(c),
+            onclick: () => {
+              input.value = titleCase(c.county);
+              showCounty(c);
+              card.scrollIntoView({ behavior: "smooth", block: "start" });
+            },
+          })));
+        } else {
+          tr.append(el("td", { className: "num", textContent: col.fmt(col.get(c)) }));
+        }
+      });
+      return tr;
+    }));
+  }
+
+  // Open a county's report card from anywhere on the page (table, alerts).
+  function openCounty(c) {
+    input.value = titleCase(c.county);
+    showCounty(c);
+    card.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // ---------- Alerts: counties above a disposition-gap threshold ----------
+
+  const thresholdInput = document.getElementById("gap-threshold");
+
+  function renderAlerts() {
+    document.getElementById("alerts").hidden = false;
+    document.getElementById("alerts-avg").textContent = `${state.avgGap.toFixed(2)}%`;
+    const summary = document.getElementById("alerts-summary");
+    const list = document.getElementById("alerts-list");
+
+    const raw = thresholdInput.value.trim();
+    const threshold = Number(raw);
+    if (raw === "" || !Number.isFinite(threshold) || threshold < 0 || threshold > 100) {
+      thresholdInput.setAttribute("aria-invalid", "true");
+      summary.replaceChildren(el("span", { className: "bad", textContent: "Enter a threshold between 0 and 100." }));
+      list.replaceChildren();
+      return;
+    }
+    thresholdInput.removeAttribute("aria-invalid");
+
+    const flagged = counties
+      .filter(c => c.n.disposition_gap > threshold)
+      .sort((a, b) => b.n.disposition_gap - a.n.disposition_gap || a.county.localeCompare(b.county));
+
+    summary.replaceChildren(
+      el("strong", { textContent: `${flagged.length} of ${counties.length} counties` }),
+      ` ${flagged.length === 1 ? "has" : "have"} a 2024 disposition gap above ${threshold}%`
+        + (flagged.length ? ", highest first." : ".")
+    );
+    list.replaceChildren(...flagged.map(c => el("li", {}, [
+      el("button", { type: "button", className: "link-btn", textContent: titleCase(c.county), onclick: () => openCounty(c) }),
+      el("span", {}, [
+        el("span", { className: "gap-val", textContent: `${c.n.disposition_gap.toFixed(1)}%` }),
+        " ",
+        el("span", { className: "gap-vs", textContent: `(${signedPts(c.calc.gapVsAvg)} vs. avg)` }),
+      ]),
+    ])));
+  }
+
+  thresholdInput.addEventListener("input", renderAlerts);
+  document.getElementById("threshold-reset").addEventListener("click", () => {
+    thresholdInput.value = DEFAULT_GAP_THRESHOLD;
+    renderAlerts();
+  });
+
+  // ---------- Arrest composition by race (segmented bar) ----------
+
+  function renderComposition(c) {
+    const name = `${titleCase(c.county)} County`;
+    const stateTotal = RACES.reduce((s, r) => s + state.raceTotals[r.key], 0);
+    const rows = [
+      { label: titleCase(c.county), long: name, values: Object.fromEntries(RACES.map(r => [r.key, c.n[r.key]])), total: c.calc.raceSum },
+      { label: "California", long: "California (all 58 counties)", values: state.raceTotals, total: stateTotal },
+    ];
+    const pct = (v, t) => (v / t * 100);
+    const wrap = el("div", { className: "composition" });
+    const tooltip = el("div", { className: "tooltip", hidden: true });
+
+    const bars = rows.map(row => {
+      const bar = el("div", {
+        className: "segbar", role: "img",
+        "aria-label": `Share of historical arrests by race, ${row.long}: `
+          + RACES.map(r => `${r.label} ${pct(row.values[r.key], row.total).toFixed(1)}%`).join(", ") + ".",
+      });
+      for (const r of RACES) {
+        const v = row.values[r.key];
+        if (v <= 0) continue; // a part at zero draws nothing
+        const share = pct(v, row.total);
+        const part = el("div", {
+          className: `segpart${r.darkText ? " dark-text" : ""}`, tabIndex: 0,
+          "aria-label": `${row.long}, ${r.label}: ${share.toFixed(1)}% of historical arrests (${int(v)} arrests)`,
+        }, el("span", { className: "seg-label", textContent: `${Math.round(share)}%` }));
+        part.style.flexGrow = v;
+        part.style.background = r.color;
+        const show = () => {
+          tooltip.replaceChildren(
+            el("div", { className: "tt-year", textContent: `${row.long} · ${r.label}` }),
+            el("div", {}, [el("strong", { textContent: `${share.toFixed(1)}%` }), " of historical arrests"]),
+            el("div", { className: "tt-year", textContent: `${int(v)} arrests` })
+          );
+          tooltip.hidden = false;
+          const pr = part.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+          let left = pr.left - wr.left + pr.width / 2 - tooltip.offsetWidth / 2;
+          left = Math.max(0, Math.min(left, wr.width - tooltip.offsetWidth));
+          tooltip.style.left = `${left}px`;
+          tooltip.style.top = `${pr.bottom - wr.top + 6}px`;
+        };
+        const hide = () => { tooltip.hidden = true; };
+        part.addEventListener("pointerenter", show);
+        part.addEventListener("pointerleave", hide);
+        part.addEventListener("focus", show);
+        part.addEventListener("blur", hide);
+        bar.append(part);
+      }
+      return el("div", { className: "segrow" }, [el("span", { className: "seg-name", textContent: row.label }), bar]);
+    });
+
+    wrap.append(
+      el("ul", { className: "legend", "aria-label": "Legend" }, RACES.map(r => el("li", {}, [
+        el("span", { className: "swatch", style: `background:${r.color}` }), r.label,
+      ]))),
+      ...bars,
+      tooltip
+    );
+
+    const table = el("details", {}, [
+      el("summary", { textContent: "Show as a table" }),
+      el("table", {}, [
+        el("caption", { className: "visually-hidden", textContent: "Historical arrests by race (not clearances)" }),
+        el("thead", {}, el("tr", {}, [
+          el("th", { scope: "col", textContent: "Race (as reported)" }),
+          el("th", { scope: "col", className: "num", textContent: `${titleCase(c.county)} arrests` }),
+          el("th", { scope: "col", className: "num", textContent: "Share" }),
+          el("th", { scope: "col", className: "num", textContent: "California share" }),
+        ])),
+        el("tbody", {}, [
+          ...RACES.map(r => el("tr", {}, [
+            el("th", { scope: "row", textContent: r.label }),
+            el("td", { className: "num", textContent: int(c.n[r.key]) }),
+            el("td", { className: "num", textContent: `${pct(c.n[r.key], c.calc.raceSum).toFixed(1)}%` }),
+            el("td", { className: "num", textContent: `${pct(state.raceTotals[r.key], stateTotal).toFixed(1)}%` }),
+          ])),
+          el("tr", {}, [
+            el("th", { scope: "row", textContent: "Total historical arrests" }),
+            el("td", { className: "num", textContent: int(c.calc.raceSum) }),
+            el("td", { className: "num", textContent: "100%" }),
+            el("td", { className: "num", textContent: "100%" }),
+          ]),
+        ]),
+      ]),
+    ]);
+
+    return el("section", { "aria-label": "Racial composition of historical arrests" }, [
+      el("h3", { textContent: "Racial composition of historical arrests (not clearances)" }),
+      el("p", { className: "not-clearance" }, [
+        el("strong", { textContent: "These are arrests, not clearances. " }),
+        "This shows the share of the county’s historical arrests by race. The data does not break down "
+          + "cleared records by race, so it cannot show whether Clean Slate relief reaches some groups more than others.",
+      ]),
+      wrap,
+      table,
+    ]);
+  }
+
+  // Hide in-block share labels that don't fit their block (the value stays in hover/focus and the table).
+  function fitSegmentLabels() {
+    for (const part of document.querySelectorAll(".segpart")) {
+      const label = part.querySelector(".seg-label");
+      label.hidden = false;
+      if (label.offsetWidth + 10 > part.clientWidth) label.hidden = true;
+    }
+  }
+  window.addEventListener("resize", fitSegmentLabels);
+
+  function markSelectedRow() {
+    for (const tr of document.querySelectorAll("#rankings-body tr")) {
+      tr.classList.toggle("selected", tr.dataset.county === selectedCounty);
+    }
+  }
+
+  function showMatches(matches, query) {
+    clearSelection();
+    const list = el("ul", { className: "matches" },
+      matches.map(c => el("li", {}, el("button", {
+        type: "button",
+        textContent: titleCase(c.county),
+        onclick: () => { input.value = titleCase(c.county); showCounty(c); },
+      })))
+    );
+    card.replaceChildren(
+      el("p", { textContent: `${matches.length} counties match “${query}”. Choose one:` }),
+      list
+    );
+  }
+
+  // Turn what people type into the form county names take in the data:
+  // lowercase, punctuation and digits → spaces, single spaces, and no trailing
+  // "County"/"Co." or ", CA"/"California" (e.g. "Riverside County, CA" → "riverside").
+  function normalizeQuery(text) {
+    return text.toLowerCase()
+      .replace(/[^a-z\s]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/\s+(california|ca)$/, "")
+      .replace(/\s+(county|co)$/, "");
+  }
+
+  function clearSelection() {
+    selectedCounty = null;
+    markSelectedRow();
+  }
+
+  function search(rawQuery) {
+    const query = rawQuery.trim().replace(/\s+/g, " ");
+    if (!query) {
+      clearSelection();
+      card.replaceChildren(el("p", { className: "placeholder", textContent: "Search for a county to see its report card." }));
+      return;
+    }
+    const q = normalizeQuery(query);
+    const exact = q && counties.find(c => c.county.toLowerCase() === q);
+    if (exact) return showCounty(exact);
+    const matches = q ? counties.filter(c => c.county.toLowerCase().includes(q)) : [];
+    if (matches.length === 0) {
+      clearSelection();
+      card.replaceChildren(
+        el("p", {}, [el("strong", { textContent: "No county found" }), ` for “${query}”.`]),
+        el("p", { className: "note", textContent:
+          "Check the spelling, or type part of a name (for example “san” or “contra”). "
+          + "Only California’s 58 counties are included." })
+      );
+    } else if (matches.length === 1) {
+      showCounty(matches[0]);
+    } else {
+      showMatches(matches, query);
+    }
+  }
+
+  form.addEventListener("submit", e => { e.preventDefault(); search(input.value); });
+
+  // ---------- Startup ----------
+
+  function fetchCSVs() {
+    return Promise.all([COUNTY_URL, YEARLY_URL].map(async url => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
+      return res.text();
+    }));
+  }
+
+  // data/data.js (made by make_data_js.py) holds a copy of both CSVs. A page opened
+  // straight from disk can't fetch files, but it can load that script, so use it then.
+  function embeddedCSVs() {
+    const e = window.EMBEDDED_CSV;
+    return e && e.dashboard_counties && e.arr_combined ? [e.dashboard_counties, e.arr_combined] : null;
+  }
+
+  async function load() {
+    try {
+      let countyText, yearlyText, usedCopy = false;
+      try {
+        [countyText, yearlyText] = await fetchCSVs();
+      } catch (fetchErr) {
+        const copy = embeddedCSVs();
+        if (!copy) throw fetchErr;
+        console.warn("Could not fetch the CSVs; using data/data.js instead.", fetchErr);
+        [countyText, yearlyText] = copy;
+        usedCopy = true;
+      }
+      const rows = parseCSV(countyText);
+      if (!rows.length || !("county" in rows[0])) throw new Error(`${COUNTY_URL} has no county column`);
+      counties = rows.map(toCounty);
+      attachYears(parseCSV(yearlyText));
+
+      calculate();
+      const totalMismatches = runChecks();
+      renderDataCheck(totalMismatches);
+      renderAlerts();
+      renderRankings();
+      console.table(checkResults.map(r => ({ value: r.check.column, mismatches: r.mismatches.length, maxDiff: r.maxDiff })));
+
+      statusEl.textContent = `Loaded ${counties.length} counties. `
+        + (totalMismatches === 0
+          ? "Calculated values match the file."
+          : `${totalMismatches} calculated value(s) differ slightly from the file — see Data check below.`)
+        + (usedCopy ? " (Page opened directly from disk, so it used its bundled copy of the data, data/data.js.)" : "");
+      input.disabled = false;
+      submitBtn.disabled = false;
+      input.focus();
+    } catch (err) {
+      // Search stays disabled without data, so say why right where people are looking.
+      const message = location.protocol === "file:"
+        ? "Could not load the data, so search is turned off. Browsers block reading files when a page is opened directly, "
+          + "and data/data.js is missing. Run “python3 make_data_js.py” in this folder, or run a local server "
+          + "(python3 -m http.server 8000) and open http://localhost:8000."
+        : `Could not load the data, so search is turned off: ${err.message}`;
+      statusEl.classList.add("error");
+      statusEl.textContent = message;
+      card.replaceChildren(el("p", { className: "bad", textContent: message }));
+      console.error(err);
+    }
+  }
+
+  load();
+</script>
+</body>
+</html>
